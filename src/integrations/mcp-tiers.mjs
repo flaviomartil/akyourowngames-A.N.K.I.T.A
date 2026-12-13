@@ -348,18 +348,33 @@ export class TierPolicy {
  * `/composio tiers` show: the user's own rule when they set one, the shipped
  * default otherwise, and the tiers reads and writes actually resolve to.
  */
+/** Probe action suffixes (not real tools) used only to ask resolveTier what a read/write would do. */
+export const SERVICE_POLICY_READ_PROBE = 'FETCH_ITEMS';
+export const SERVICE_POLICY_WRITE_PROBE = 'CREATE_ITEM';
+
 export function describeServicePolicy(policy, serverId, app) {
   const explicit = policy?.appTierFor?.(serverId, app) ?? null;
   const explicitTier = isTier(explicit) ? explicit : null;
   const defaults = DEFAULT_APP_TIERS[serverId] || {};
   const fallback = Object.entries(defaults).find(([name]) => normalizeApp(name) === normalizeApp(app));
   const defaultTier = fallback && isTier(fallback[1]) ? fallback[1] : null;
+  // Derive the read/write tiers by probing the same resolver the approval
+  // gate uses, with one plainly-read and one plainly-mutating representative
+  // action, instead of assuming reads are always auto when no rule exists.
+  // If a shipped default or the resolution order ever changes (for example a
+  // default that denies reads), this page's wording follows the gate.
+  const appToken = normalizeApp(app).toUpperCase();
+  const probeTier = (action) => resolveTier({
+    serverId, toolName: COMPOSIO_MULTI_EXECUTE_TOOL,
+    tool: { name: COMPOSIO_MULTI_EXECUTE_TOOL, annotations: {} },
+    args: { tools: [{ slug: `${appToken}_${action}` }] }, policy,
+  }).tier;
   return {
     tier: explicitTier,
     policy: explicitTier === null ? null : TIER_POLICY_NAMES[explicitTier],
     label: explicitTier === null ? 'Uses the default' : TIER_LABELS[explicitTier],
     source: explicitTier === null ? 'default' : 'your rule',
-    readTier: explicitTier ?? TIER_AUTO,
-    writeTier: explicitTier ?? defaultTier ?? TIER_ASK,
+    readTier: appToken ? probeTier(SERVICE_POLICY_READ_PROBE) : explicitTier ?? TIER_AUTO,
+    writeTier: appToken ? probeTier(SERVICE_POLICY_WRITE_PROBE) : explicitTier ?? defaultTier ?? TIER_ASK,
   };
 }

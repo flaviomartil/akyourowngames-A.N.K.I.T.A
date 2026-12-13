@@ -6,6 +6,7 @@ import path from 'node:path';
 import { McpManager } from '../../src/integrations/mcp-manager.mjs';
 import {
   TierPolicy, resolveTier, heuristicTier, enclosedActions, splitSlug, describeCall, describeServicePolicy,
+  SERVICE_POLICY_READ_PROBE, SERVICE_POLICY_WRITE_PROBE,
   TIER_AUTO, TIER_ASK, TIER_ALWAYS, TIER_DENY,
   COMPOSIO_SEARCH_TOOLS, COMPOSIO_MULTI_EXECUTE_TOOL, COMPOSIO_MANAGE_CONNECTIONS,
 } from '../../src/integrations/mcp-tiers.mjs';
@@ -93,6 +94,23 @@ test('describeServicePolicy reports the effective rule the Plugins page shows', 
   assert.equal(ruled.readTier, TIER_ASK, 'an explicit app rule covers reads too');
   policy.clearAppTier('composio', 'gmail');
   assert.equal(describeServicePolicy(policy, 'composio', 'gmail').tier, null, 'clearing returns to the default');
+});
+
+test('describeServicePolicy read/write tiers agree with what the resolver would do', () => {
+  // The Plugins page wording is derived by probing resolveTier, so it cannot
+  // drift from the gate if a shipped default or the resolution order changes.
+  for (const app of ['gmail', 'slack', 'google_drive']) {
+    for (const rule of [null, TIER_AUTO, TIER_ASK, TIER_ALWAYS, TIER_DENY]) {
+      const policy = new TierPolicy();
+      if (rule !== null) policy.setTier('composio', `app:${app}`, rule);
+      const described = describeServicePolicy(policy, 'composio', app);
+      const token = app.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const read = resolveTier({ serverId: 'composio', toolName: COMPOSIO_MULTI_EXECUTE_TOOL, tool: metaTool(COMPOSIO_MULTI_EXECUTE_TOOL), args: { tools: [{ slug: `${token}_${SERVICE_POLICY_READ_PROBE}` }] }, policy });
+      const write = resolveTier({ serverId: 'composio', toolName: COMPOSIO_MULTI_EXECUTE_TOOL, tool: metaTool(COMPOSIO_MULTI_EXECUTE_TOOL), args: { tools: [{ slug: `${token}_${SERVICE_POLICY_WRITE_PROBE}` }] }, policy });
+      assert.equal(described.readTier, read.tier, `${app} read tier with rule ${rule}`);
+      assert.equal(described.writeTier, write.tier, `${app} write tier with rule ${rule}`);
+    }
+  }
 });
 
 test('the approval card names the action, never the meta-tool', () => {

@@ -62,6 +62,19 @@ test('always-ask MCP tier survives auto-approve, while ask-once is satisfied by 
   }
 });
 
+test('always-ask MCP tier survives Full-access mode, while ask-once is satisfied by it', async () => {
+  for (const [tier, promptsExpected, executionsExpected] of [[TIER_ALWAYS, 1, 0], [TIER_ASK, 0, 1]]) {
+    let prompts = 0, executions = 0;
+    const mcp = { findTool: () => ({}), tierFor: () => ({ tier, label: 'fixture action' }), needsApproval: () => true,
+      approvalDetail: () => 'Fixture mutation', callToolResult: async () => { executions++; return { content: [{ type: 'text', text: 'done' }] }; } };
+    const host = new ToolHost({ context: { ...context, readOnly: false, permissionMode: 'full', config: { autoApprove: false } }, mcp,
+      authorize: async () => { prompts++; return false; } });
+    await host.execute(call('mcp__composio__COMPOSIO_MULTI_EXECUTE_TOOL'));
+    assert.equal(prompts, promptsExpected, `tier ${tier} prompts in Full access`);
+    assert.equal(executions, executionsExpected, `tier ${tier} executions in Full access`);
+  }
+});
+
 test('native MCP images and text remain native without API history or client', async () => {
   const content = [{ type: 'text', text: 'observed' }, { type: 'image', mimeType: 'image/png', data: 'aGVsbG8=' }];
   const mcp = { findTool: () => ({ tool: { annotations: { readOnlyHint: true } } }), needsApproval: () => false, callToolResult: async () => ({ raw: { content }, isError: false }) };
